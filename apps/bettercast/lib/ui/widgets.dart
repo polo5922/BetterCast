@@ -484,3 +484,56 @@ class Replay15Icon extends StatelessWidget {
     );
   }
 }
+
+/// Whether player time labels show the end time instead of the time left.
+/// Shared by every player view, remembered across launches.
+final showEndTimeProvider = NotifierProvider<_ShowEndTime, bool>(_ShowEndTime.new);
+
+class _ShowEndTime extends Notifier<bool> {
+  static const _key = 'player_show_end_time';
+
+  @override
+  bool build() => ref.read(localDbProvider).getKv(_key) == '1';
+
+  void toggle() {
+    state = !state;
+    ref.read(localDbProvider).setKv(_key, state ? '1' : null);
+  }
+}
+
+/// "-12:34" (time left), or on tap "Fin à 18:42" (when playback ends at
+/// the current speed).
+class RemainingTimeLabel extends ConsumerWidget {
+  const RemainingTimeLabel({
+    super.key,
+    required this.remaining,
+    required this.rate,
+    this.style,
+    this.textAlign,
+  });
+
+  final Duration remaining;
+  final double rate;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final endTime = ref.watch(showEndTimeProvider);
+    final left = remaining.isNegative ? Duration.zero : remaining;
+    final text = endTime
+        ? 'Fin à ${DateFormat.Hm('fr_FR').format(DateTime.now().add(left * (1 / (rate > 0 ? rate : 1))))}'
+        : '-${formatClock(left)}';
+    return Tooltip(
+      message: endTime ? 'Afficher le temps restant' : "Afficher l'heure de fin",
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => ref.read(showEndTimeProvider.notifier).toggle(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Text(text, style: style, textAlign: textAlign, maxLines: 1, softWrap: false),
+        ),
+      ),
+    );
+  }
+}

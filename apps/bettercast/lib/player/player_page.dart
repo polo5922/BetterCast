@@ -323,11 +323,12 @@ class _SeekBarState extends State<_SeekBar> {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Text(formatClock(Duration(milliseconds: value.round())), style: style),
-              Text(
-                  total > Duration.zero
-                      ? '-${formatClock(total - Duration(milliseconds: value.round()))}'
-                      : '',
-                  style: style),
+              if (total > Duration.zero)
+                RemainingTimeLabel(
+                  remaining: total - Duration(milliseconds: value.round()),
+                  rate: widget.p.rate,
+                  style: style,
+                ),
             ]),
           ),
         ]);

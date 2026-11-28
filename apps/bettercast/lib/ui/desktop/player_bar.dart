@@ -230,8 +230,17 @@ class _InlineSeekState extends State<_InlineSeek> {
             ),
           ),
           SizedBox(
-            width: 56,
-            child: Text(total > Duration.zero ? formatClock(total) : '', style: style),
+            width: 84,
+            child: total > Duration.zero
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: RemainingTimeLabel(
+                      remaining: total - Duration(milliseconds: value.round()),
+                      rate: widget.p.rate,
+                      style: style,
+                    ),
+                  )
+                : const SizedBox.shrink(),
           ),
         ]);
       },

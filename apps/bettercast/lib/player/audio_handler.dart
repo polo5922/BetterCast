@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -226,6 +227,22 @@ class BetterCastAudioHandler extends BaseAudioHandler with QueueHandler {
     };
   }
 
+  /// Tab icon for the car's app bar: a vector drawable from res/drawable
+  /// (ic_tab_*), which the car tints to its own theme.
+  static String? _tabIcon(String name) =>
+      _packageName == null ? null : 'android.resource://$_packageName/drawable/ic_tab_$name';
+
+  /// Application id, read from the process name so the `.demo` build works
+  /// too (the service may run without an activity, so no method channel).
+  static final String? _packageName = () {
+    try {
+      final name = File('/proc/self/cmdline').readAsStringSync().split('\u0000').first.trim();
+      return name.isEmpty ? null : name.split(':').first;
+    } catch (_) {
+      return null;
+    }
+  }();
+
   MediaItem _folder(String id, String title, {String? art}) => MediaItem(
         id: id,
         title: title,
@@ -311,10 +328,10 @@ class BetterCastAudioHandler extends BaseAudioHandler with QueueHandler {
       case AudioService.browsableRootId:
         // Android Auto shows the first 4 root folders as tabs.
         return [
-          _folder(_home, 'Accueil'),
-          _folder(_subs, 'Abonnements'),
-          _folder(_liked, 'Likés'),
-          _folder(_downloads, 'Téléchargés'),
+          _folder(_home, 'Accueil', art: _tabIcon('home')),
+          _folder(_subs, 'Abonnements', art: _tabIcon('subscriptions')),
+          _folder(_liked, 'Likés', art: _tabIcon('liked')),
+          _folder(_downloads, 'Téléchargés', art: _tabIcon('downloads')),
         ];
       case AudioService.recentRootId:
         final items = await library.inProgress();

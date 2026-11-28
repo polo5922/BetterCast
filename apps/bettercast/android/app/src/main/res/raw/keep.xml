@@ -3,4 +3,4 @@
      Android Auto custom actions). Without this, release resource
      shrinking drops them and every media session update crashes. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/audio_service_*,@drawable/ic_replay_15,@drawable/ic_forward_30,@drawable/ic_speed,@drawable/ic_stat_bettercast" />
+    tools:keep="@drawable/audio_service_*,@drawable/ic_replay_15,@drawable/ic_forward_30,@drawable/ic_speed,@drawable/ic_stat_bettercast,@drawable/ic_tab_*" />

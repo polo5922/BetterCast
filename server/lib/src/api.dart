@@ -199,6 +199,10 @@ class Api {
 
   Future<Response> _detail(String userId, Podcast podcast) async {
     final episodes = await podcasts.episodes(podcast.id, limit: 100);
+    final count = await db.execute(
+      Sql.named('SELECT count(*) FROM episodes WHERE podcast_id = @p'),
+      parameters: {'p': podcast.id},
+    );
     final sub = await db.execute(
       Sql.named('SELECT 1 FROM subscriptions WHERE user_id = @u::uuid AND podcast_id = @p'),
       parameters: {'u': userId, 'p': podcast.id},
@@ -207,6 +211,7 @@ class Api {
       podcast: podcast,
       episodes: episodes,
       subscribed: sub.isNotEmpty,
+      episodeCount: (count.first[0] as num).toInt(),
     ).toJson());
   }
 

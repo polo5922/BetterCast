@@ -118,22 +118,36 @@ class PodcastDetail {
     required this.podcast,
     required this.episodes,
     this.subscribed = false,
+    this.episodeCount,
   });
 
   final Podcast podcast;
+
+  /// The latest episodes only: page through the rest with
+  /// `GET /podcasts/<id>/episodes?offset=`.
   final List<Episode> episodes;
   final bool subscribed;
+
+  /// Total number of episodes on the server (null from older servers).
+  final int? episodeCount;
+
+  /// Whether more episodes exist than [episodes] holds.
+  bool get hasMore => episodeCount == null
+      ? episodes.length >= 100
+      : episodes.length < episodeCount!;
 
   Json toJson() => {
         'podcast': podcast.toJson(),
         'episodes': episodes.map((e) => e.toJson()).toList(),
         'subscribed': subscribed,
+        if (episodeCount != null) 'episodeCount': episodeCount,
       };
 
   factory PodcastDetail.fromJson(Json j) => PodcastDetail(
         podcast: Podcast.fromJson((j['podcast'] as Map).cast()),
         episodes: parseList(j['episodes'], Episode.fromJson),
         subscribed: j['subscribed'] as bool? ?? false,
+        episodeCount: (j['episodeCount'] as num?)?.toInt(),
       );
 }
 

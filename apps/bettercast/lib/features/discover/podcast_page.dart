@@ -22,6 +22,37 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
   bool _busy = false;
   bool _hidePlayed = false;
 
+  // Older episodes, loaded page by page past the first 100.
+  static const _pageSize = 100;
+  final _older = <Episode>[];
+  PodcastDetail? _pagedFor;
+  bool _loadingMore = false;
+  bool _loadFailed = false;
+  bool _reachedEnd = false;
+
+  Future<void> _loadMore(PodcastDetail d) async {
+    if (_loadingMore || _reachedEnd) return;
+    setState(() {
+      _loadingMore = true;
+      _loadFailed = false;
+    });
+    try {
+      final page = await ref.read(apiProvider).episodes(widget.podcastId,
+          limit: _pageSize, offset: d.episodes.length + _older.length);
+      if (!mounted || !identical(_pagedFor, d)) return;
+      final known = {for (final e in d.episodes) e.id, for (final e in _older) e.id};
+      setState(() {
+        _older.addAll(page.where((e) => !known.contains(e.id)));
+        _reachedEnd = page.length < _pageSize ||
+            (d.episodeCount != null && d.episodes.length + _older.length >= d.episodeCount!);
+      });
+    } catch (_) {
+      if (mounted && identical(_pagedFor, d)) setState(() => _loadFailed = true);
+    } finally {
+      if (mounted && identical(_pagedFor, d)) setState(() => _loadingMore = false);
+    }
+  }
+
   Future<void> _toggleSubscription(bool subscribed) async {
     setState(() => _busy = true);
     final api = ref.read(apiProvider);
@@ -63,9 +94,18 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
     final autoCount = ref.watch(autoDownloadsProvider.select((m) => m[widget.podcastId] ?? 0));
     final p = d.podcast;
     final subscribed = sub != null;
+    if (!identical(_pagedFor, d)) {
+      // New or refreshed detail: page again from its first page.
+      _pagedFor = d;
+      _older.clear();
+      _loadingMore = false;
+      _loadFailed = false;
+      _reachedEnd = !d.hasMore;
+    }
+    final all = [...d.episodes, ..._older];
     final episodes = _hidePlayed
-        ? d.episodes.where((e) => !(states[e.id]?.played ?? false)).toList()
-        : d.episodes;
+        ? all.where((e) => !(states[e.id]?.played ?? false)).toList()
+        : all;
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final top = MediaQuery.paddingOf(context).top;
@@ -130,7 +170,21 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
       itemBuilder: (_, i) =>
           EpisodeTile(FeedItem(episode: episodes[i], podcast: p), showPodcast: false),
     );
+    final loadMore = SliverToBoxAdapter(
+      child: _reachedEnd
+          ? const SizedBox.shrink()
+          : _LoadMoreFooter(
+              // A new key per page: the footer asks for the next page again
+              // if it is still near the screen once this one is shown.
+              key: ValueKey(all.length),
+              loading: _loadingMore,
+              failed: _loadFailed,
+              remaining: d.episodeCount == null ? null : d.episodeCount! - all.length,
+              onLoad: () => _loadMore(d),
+            ),
+    );
     final hasVideo = d.episodes.any((e) => e.hasVideo);
+    final episodeCount = d.episodeCount ?? all.length;
 
     return LayoutBuilder(builder: (context, c) {
       // Wide windows: cover and details on the left, episodes on the right.
@@ -144,7 +198,7 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
                   child: Column(children: [
                     SizedBox(
                       height: 400,
-                      child: _Hero(podcast: p, episodeCount: d.episodes.length, hasVideo: hasVideo),
+                      child: _Hero(podcast: p, episodeCount: episodeCount, hasVideo: hasVideo),
                     ),
                     Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), child: controls),
                   ]),
@@ -162,18 +216,20 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
                 SliverToBoxAdapter(child: episodesHeader),
                 episodeList,
+                loadMore,
                 const SliverToBoxAdapter(child: SizedBox(height: 32)),
               ]),
             ),
           ),
         ]);
       }
-      return _narrow(context, d, controls, episodesHeader, episodeList, hasVideo, top);
+      return _narrow(
+          context, d, controls, episodesHeader, episodeList, loadMore, hasVideo, episodeCount, top);
     });
   }
 
   Widget _narrow(BuildContext context, PodcastDetail d, Widget controls, Widget episodesHeader,
-      Widget episodeList, bool hasVideo, double top) {
+      Widget episodeList, Widget loadMore, bool hasVideo, int episodeCount, double top) {
     final s = Theme.of(context).colorScheme;
     final p = d.podcast;
     return RefreshIndicator(
@@ -187,7 +243,7 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
           title: const SizedBox.shrink(),
           flexibleSpace: FlexibleSpaceBar(
             stretchModes: const [StretchMode.zoomBackground, StretchMode.blurBackground],
-            background: _Hero(podcast: p, episodeCount: d.episodes.length, hasVideo: hasVideo),
+            background: _Hero(podcast: p, episodeCount: episodeCount, hasVideo: hasVideo),
           ),
         ),
         SliverToBoxAdapter(
@@ -195,8 +251,62 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
         ),
         SliverToBoxAdapter(child: episodesHeader),
         episodeList,
+        loadMore,
         const SliverToBoxAdapter(child: SizedBox(height: 32)),
       ]),
+    );
+  }
+}
+
+/// End of a podcast's episode list: loads the next page as soon as it is
+/// built (when scrolling gets near it), with a retry button on failure.
+class _LoadMoreFooter extends StatefulWidget {
+  const _LoadMoreFooter({
+    super.key,
+    required this.loading,
+    required this.failed,
+    required this.remaining,
+    required this.onLoad,
+  });
+
+  final bool loading;
+  final bool failed;
+  final int? remaining;
+  final VoidCallback onLoad;
+
+  @override
+  State<_LoadMoreFooter> createState() => _LoadMoreFooterState();
+}
+
+class _LoadMoreFooterState extends State<_LoadMoreFooter> {
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.failed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onLoad();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.remaining;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Center(
+        child: widget.loading
+            ? const SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3))
+            : TextButton.icon(
+                onPressed: widget.onLoad,
+                icon: Icon(widget.failed ? Icons.refresh_rounded : Icons.expand_more_rounded),
+                label: Text(widget.failed
+                    ? 'Réessayer'
+                    : left != null && left > 0
+                        ? "Charger plus d'épisodes ($left restants)"
+                        : "Charger plus d'épisodes"),
+              ),
+      ),
     );
   }
 }

@@ -1,0 +1,13 @@
+name: bettercast_demo_server
+description: In-memory fake BetterCast API with fictional podcasts, for screenshots and demos.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  bettercast_core:
+    path: ../../packages/bettercast_core
+  shelf: ^1.4.3
+  shelf_router: ^1.1.5

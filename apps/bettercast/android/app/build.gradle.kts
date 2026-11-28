@@ -29,6 +29,13 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "BetterCast"
+        // Demo build (screenshots with the fake server, see tools/demo_server):
+        // installs next to the real app. `flutter build apk -P bettercastDemo=true`
+        if (project.findProperty("bettercastDemo") == "true") {
+            applicationIdSuffix = ".demo"
+            manifestPlaceholders["appLabel"] = "BetterCast Démo"
+        }
     }
 
     buildTypes {

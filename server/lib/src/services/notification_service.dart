@@ -79,7 +79,7 @@ class NotificationService {
       final body = {
         'message': {
           'token': t.token,
-          'data': e.toStringMap(),
+          'data': _pushData(e),
           'notification': {
             'title': e.podcastTitle,
             'body': '${e.premium ? '⭐ ' : ''}${e.title}',
@@ -116,6 +116,33 @@ class NotificationService {
   }
 
   void close() => _fcm?.close();
+}
+
+/// FCM refuses messages over 4 KB, and some feeds put long HTML show notes
+/// in the episode summary: send a short plain-text excerpt instead.
+Map<String, String> _pushData(NewEpisodeEvent e) {
+  final data = e.toStringMap();
+  final summary = data['summary'];
+  if (summary != null) {
+    final text = summary
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text.isEmpty) {
+      data.remove('summary');
+    } else {
+      data['summary'] = text.length > 280 ? '${text.substring(0, 279).trimRight()}…' : text;
+    }
+  }
+  final title = data['title']!;
+  if (title.length > 300) data['title'] = '${title.substring(0, 299)}…';
+  return data;
 }
 
 /// Keeps the SSE streams of connected clients and feeds them from the

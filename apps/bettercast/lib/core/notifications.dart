@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:bettercast_core/bettercast_core.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -8,6 +9,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import 'api_client.dart';
@@ -221,6 +223,7 @@ class NotificationsService {
       if (badges.isNotEmpty) badges,
       if (e.summary != null && e.summary!.isNotEmpty) e.summary!,
     ].join('\n');
+    final art = await _artworkFile(e.imageUrl);
     await _local.show(
       id: e.episodeId.hashCode & 0x7fffffff,
       title: e.podcastTitle,
@@ -232,11 +235,49 @@ class NotificationsService {
           'Nouveaux épisodes',
           importance: Importance.high,
           priority: Priority.high,
+          largeIcon: art == null ? null : FilePathAndroidBitmap(art),
           styleInformation: BigTextStyleInformation(body, contentTitle: e.podcastTitle),
         ),
-        windows: const WindowsNotificationDetails(),
+        windows: WindowsNotificationDetails(images: [
+          if (art != null)
+            WindowsImage(Uri.file(art, windows: true),
+                altText: e.podcastTitle, placement: WindowsImagePlacement.appLogoOverride),
+        ]),
       ),
     );
+  }
+
+  /// The cover shrunk to a small PNG on disk (both platforms want a local
+  /// file), or null if it can't be had quickly: the notification then goes
+  /// out without it.
+  Future<String?> _artworkFile(String? url) async {
+    final uri = url == null ? null : Uri.tryParse(url);
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) return null;
+    try {
+      final dir = Directory('${(await getTemporaryDirectory()).path}/notification_art');
+      final file = File('${dir.path}/${url.hashCode & 0x7fffffff}.png');
+      if (await file.exists()) return file.path;
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+      try {
+        final res = await (await client.getUrl(uri)).close().timeout(const Duration(seconds: 10));
+        if (res.statusCode != 200) return null;
+        final bytes =
+            await consolidateHttpClientResponseBytes(res).timeout(const Duration(seconds: 15));
+        final codec = await ui.instantiateImageCodec(bytes, targetWidth: 256);
+        final image = (await codec.getNextFrame()).image;
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        if (png == null) return null;
+        await dir.create(recursive: true);
+        await file.writeAsBytes(png.buffer.asUint8List(), flush: true);
+        return file.path;
+      } finally {
+        client.close(force: true);
+      }
+    } catch (err) {
+      debugPrint('notification artwork failed: $err');
+      return null;
+    }
   }
 
   void dispose() {

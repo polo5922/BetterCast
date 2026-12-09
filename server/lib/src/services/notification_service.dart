@@ -14,11 +14,15 @@ const eventsChannel = 'bettercast_events';
 /// Fans out "new episode" events: FCM push for Android devices, and a
 /// Postgres NOTIFY picked up by the API process for SSE (Windows clients).
 class NotificationService {
-  NotificationService(this._db, {String? fcmServiceAccountJson})
+  NotificationService(this._db,
+      {String? fcmServiceAccountJson, this._artworkUrl})
       : _fcmJson = fcmServiceAccountJson;
 
   final Pool _db;
   final String? _fcmJson;
+
+  /// Small copy of an episode's artwork: FCM drops images over 1 MB.
+  final String Function(String episodeId)? _artworkUrl;
   AutoRefreshingAuthClient? _fcm;
   String? _projectId;
 
@@ -75,15 +79,20 @@ class NotificationService {
     if (client == null) return;
     final url = Uri.parse(
         'https://fcm.googleapis.com/v1/projects/$_projectId/messages:send');
+    final data = _pushData(e);
+    if (e.imageUrl != null && _artworkUrl != null) {
+      data['imageUrl'] = _artworkUrl(e.episodeId);
+    }
+    final image = data['imageUrl'];
     for (final t in targets) {
       final body = {
         'message': {
           'token': t.token,
-          'data': _pushData(e),
+          'data': data,
           'notification': {
             'title': e.podcastTitle,
             'body': '${e.premium ? '⭐ ' : ''}${e.title}',
-            'image': ?e.imageUrl,
+            'image': ?image,
           },
           'android': {
             'priority': 'high',
@@ -101,6 +110,7 @@ class NotificationService {
             body: jsonEncode(body));
         if (res.statusCode == 404 || res.statusCode == 400 &&
             res.body.contains('UNREGISTERED')) {
+          _log.info('FCM token of device ${t.device} is no longer valid: removed');
           await _db.execute(
             Sql.named('UPDATE devices SET push_token = NULL '
                 'WHERE user_id = @u::uuid AND device_id = @d'),
@@ -108,6 +118,8 @@ class NotificationService {
           );
         } else if (res.statusCode >= 300) {
           _log.warning('FCM ${res.statusCode}: ${res.body}');
+        } else {
+          _log.info('FCM sent "${e.title}" to device ${t.device}');
         }
       } on http.ClientException catch (err) {
         _log.warning('FCM send failed: $err');

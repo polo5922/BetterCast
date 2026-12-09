@@ -11,6 +11,7 @@ import 'config.dart';
 import 'feeds/podcast_repository.dart';
 import 'http/json.dart';
 import 'http/rate_limiter.dart';
+import 'services/artwork_service.dart';
 import 'services/notification_service.dart';
 import 'services/patreon_service.dart';
 import 'services/search_service.dart';
@@ -26,6 +27,7 @@ class Api {
     required this.search,
     required this.patreon,
     required this.events,
+    required this.artwork,
   });
 
   final Pool db;
@@ -35,11 +37,13 @@ class Api {
   final SearchService search;
   final PatreonService patreon;
   final EventHub? events;
+  final ArtworkService artwork;
   final _authLimiter = RateLimiter(maxHits: 10, window: const Duration(minutes: 1));
 
   Handler get handler {
     final public = Router()
       ..get('/health', (_) => jsonResponse({'ok': true}))
+      ..get('/artwork/<file>', _artwork)
       ..post('/auth/register', _register)
       ..post('/auth/login', _login)
       ..post('/auth/refresh', _refresh)
@@ -195,6 +199,18 @@ class Api {
   Future<Response> _podcast(Request req, String id) async {
     final podcast = await podcasts.get(id, userId: req.userId);
     return _detail(req.userId, podcast);
+  }
+
+  /// Notification-sized episode artwork (public: FCM fetches it).
+  Future<Response> _artwork(Request req, String file) async {
+    final id = file.endsWith('.jpg') ? file.substring(0, file.length - 4) : file;
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id)) return Response.notFound(null);
+    final jpg = await artwork.episodeThumbnail(id);
+    if (jpg == null) return Response.notFound(null);
+    return Response.ok(jpg, headers: {
+      'content-type': 'image/jpeg',
+      'cache-control': 'public, max-age=604800',
+    });
   }
 
   Future<Response> _detail(String userId, Podcast podcast) async {

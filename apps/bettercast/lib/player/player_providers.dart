@@ -1,7 +1,9 @@
 import 'package:bettercast_core/bettercast_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../core/autoplay.dart';
 import '../core/connectivity.dart';
 import '../core/downloads.dart';
 import '../core/providers.dart';
@@ -34,6 +36,43 @@ class _Store implements PlaybackStore {
 
   @override
   bool get online => ref.read(onlineProvider);
+
+  @override
+  bool autoplays(String podcastId) => ref.read(autoplayProvider).contains(podcastId);
+
+  @override
+  Future<FeedItem?> nextInPodcast(FeedItem item) async {
+    final current = item.episode;
+    bool unplayed(Episode e) => !(ref.read(episodeStatesProvider)[e.id]?.played ?? false);
+
+    if (online) {
+      try {
+        // Newest first: read pages until the current episode shows up.
+        const pageSize = 100;
+        final api = ref.read(apiProvider);
+        final episodes = <Episode>[];
+        while (true) {
+          final page =
+              await api.episodes(current.podcastId, limit: pageSize, offset: episodes.length);
+          episodes.addAll(page);
+          if (page.length < pageSize || page.any((e) => e.id == current.id)) break;
+        }
+        final next = nextEpisode(
+            episodes, current, (e) => unplayed(e) && e.defaultVariant != null);
+        return next == null ? null : FeedItem(episode: next, podcast: item.podcast);
+      } catch (e) {
+        debugPrint('autoplay: $e'); // fall back to what is on the device
+      }
+    }
+
+    final local = [
+      for (final d in ref.read(downloadsProvider).values)
+        if (d.isComplete && d.item.episode.podcastId == current.podcastId) d.item,
+    ]..sort((a, b) => (b.episode.publishedAt ?? DateTime(0))
+        .compareTo(a.episode.publishedAt ?? DateTime(0)));
+    final next = nextEpisode([for (final i in local) i.episode], current, unplayed);
+    return next == null ? null : local.firstWhere((i) => i.episode.id == next.id);
+  }
 }
 
 final playerProvider = ChangeNotifierProvider<PlayerController>((ref) {

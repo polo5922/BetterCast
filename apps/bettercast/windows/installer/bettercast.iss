@@ -10,6 +10,10 @@
 #define ReleaseDir "..\..\build\windows\x64\runner\Release"
 
 [Setup]
+; A copy that is slow to quit must not block an update.
+CloseApplications=force
+; The [Run] entry below reopens the app; Windows must not do it a second time.
+RestartApplications=no
 AppId={{6F2B8C1E-4D3A-4B7E-9A51-BE77C0A57CA5}
 AppName=BetterCast
 AppVersion={#AppVersion}
@@ -47,3 +51,11 @@ Name: "{autodesktop}\BetterCast"; Filename: "{app}\bettercast.exe"; Tasks: deskt
 
 [Run]
 Filename: "{app}\bettercast.exe"; Description: "{cm:LaunchProgram,BetterCast}"; Flags: nowait postinstall skipifsilent
+; Silent update started by the app itself: open it again.
+Filename: "{app}\bettercast.exe"; Flags: nowait runasoriginaluser; Check: IsAppUpdate
+
+[Code]
+function IsAppUpdate: Boolean;
+begin
+  Result := WizardSilent and (Pos('/RELAUNCH', UpperCase(GetCmdTail)) > 0);
+end;

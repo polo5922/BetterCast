@@ -13,6 +13,12 @@ abstract class PlaybackStore {
   void markPlayed(Episode e);
   String? localPath(Episode e, MediaVariant v);
 
+  /// True when [podcastId] carries on with its next episode by itself.
+  bool autoplays(String podcastId);
+
+  /// What to play after [item] in the same podcast, if anything.
+  Future<FeedItem?> nextInPodcast(FeedItem item);
+
   /// False when the server / Internet is unreachable.
   bool get online;
 }
@@ -22,7 +28,12 @@ abstract class PlaybackStore {
 class PlayerController extends ChangeNotifier {
   PlayerController(this._store) {
     _subs.addAll([
-      player.stream.playing.listen((_) => notifyListeners()),
+      player.stream.playing.listen((playing) {
+        // Set before listeners see "paused": Android would otherwise drop the
+        // foreground service between two episodes.
+        if (!playing && player.state.completed && !_switching && _continues) _advancing = true;
+        notifyListeners();
+      }),
       player.stream.buffering.listen((_) => notifyListeners()),
       player.stream.duration.listen((d) {
         if (d > Duration.zero) _duration = d;
@@ -60,6 +71,7 @@ class PlayerController extends ChangeNotifier {
   bool _switching = false;
   bool _backgroundAudioOnly = false;
   bool _loading = false;
+  bool _advancing = false;
 
   /// Called before playback starts (Android: takes audio focus so the
   /// system, Bluetooth and Android Auto route audio to this app).
@@ -75,8 +87,15 @@ class PlayerController extends ChangeNotifier {
   bool get playing => player.state.playing;
   bool get buffering => player.state.buffering;
 
-  /// True while a new stream is being opened.
-  bool get loading => _loading;
+  /// True while a new stream is being looked up or opened.
+  bool get loading => _loading || _advancing;
+
+  /// Something follows the current episode once it ends.
+  bool get _continues {
+    final item = _current;
+    if (item == null || _sleepAtEndOfEpisode) return false;
+    return queue.isNotEmpty || _store.autoplays(item.episode.podcastId);
+  }
   Duration get position => player.state.position;
   Duration? get duration => _duration ?? _current?.episode.duration;
   double get rate => _rate;
@@ -251,9 +270,23 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (queue.isNotEmpty) {
-      await play(queue.removeAt(0));
-    } else {
+    try {
+      if (queue.isNotEmpty) {
+        await play(queue.removeAt(0));
+      } else if (_store.autoplays(item.episode.podcastId)) {
+        _advancing = true;
+        notifyListeners();
+        final next = await _store.nextInPodcast(item);
+        // The user may have picked, replayed or queued something meanwhile.
+        if (!identical(_current, item) || playing || _loading || !player.state.completed) return;
+        if (queue.isNotEmpty) {
+          await play(queue.removeAt(0));
+        } else if (next != null) {
+          await play(next);
+        }
+      }
+    } finally {
+      _advancing = false;
       notifyListeners();
     }
   }

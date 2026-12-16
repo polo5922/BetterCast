@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/providers.dart';
 import '../../player/player_page.dart';
 import '../../player/player_providers.dart';
+import '../update_banner.dart';
 import '../widgets.dart';
 import 'adaptive.dart';
 import 'player_bar.dart';
@@ -44,6 +45,7 @@ class DesktopFrame extends ConsumerWidget {
             Expanded(
               child: Column(children: [
                 const OfflineBanner(),
+                const UpdateBanner(),
                 Expanded(child: child),
               ]),
             ),

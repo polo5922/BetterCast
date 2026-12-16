@@ -15,6 +15,7 @@ import 'core/connectivity.dart';
 import 'core/local_db.dart';
 import 'core/notifications.dart';
 import 'core/providers.dart';
+import 'core/updates.dart';
 import 'player/audio_handler.dart';
 import 'player/player_providers.dart';
 import 'player/windows_media.dart';
@@ -90,8 +91,14 @@ Future<void> main() async {
     }
   });
 
+  // New versions: at launch, on return, and while a desktop window stays open.
+  void checkUpdates() => unawaited(container.read(updatesProvider.notifier).checkIfDue());
+  checkUpdates();
+  Timer.periodic(const Duration(hours: 1), (_) => checkUpdates());
+
   AppLifecycleListener(
     onResume: () {
+      checkUpdates();
       if (container.read(sessionProvider).signedIn) {
         unawaited(container
             .read(episodeStatesProvider.notifier)

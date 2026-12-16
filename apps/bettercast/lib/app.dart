@@ -30,6 +30,7 @@ import 'ui/desktop/adaptive.dart';
 import 'ui/desktop/desktop_shell.dart';
 import 'ui/motion.dart';
 import 'ui/theme.dart';
+import 'ui/update_banner.dart';
 import 'ui/widgets.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -250,6 +251,7 @@ class _Shell extends ConsumerWidget {
         )),
       ]),
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        const UpdateBanner(),
         const MiniPlayer(),
         NavigationBar(
           selectedIndex: shell.currentIndex,

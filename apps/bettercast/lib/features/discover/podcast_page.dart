@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auto_downloads.dart';
+import '../../core/autoplay.dart';
 import '../../core/providers.dart';
 import '../../ui/auto_download_sheet.dart';
 import '../../ui/theme.dart';
@@ -92,6 +93,7 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
     final sub = subs.where((s) => s.podcast.id == widget.podcastId).firstOrNull;
     final states = ref.watch(episodeStatesProvider);
     final autoCount = ref.watch(autoDownloadsProvider.select((m) => m[widget.podcastId] ?? 0));
+    final autoplay = ref.watch(autoplayProvider.select((s) => s.contains(widget.podcastId)));
     final p = d.podcast;
     final subscribed = sub != null;
     if (!identical(_pagedFor, d)) {
@@ -151,6 +153,11 @@ class _PodcastPageState extends ConsumerState<PodcastPage> {
         count: autoCount,
         enabled: subscribed,
         onTap: () => showAutoDownloadSheet(context, p),
+      ),
+      const SizedBox(height: 8),
+      _AutoplayCard(
+        on: autoplay,
+        onChanged: (v) => ref.read(autoplayProvider.notifier).set(widget.podcastId, v),
       ),
       if (p.description.isNotEmpty) ...[
         const SizedBox(height: 16),
@@ -417,6 +424,34 @@ class _AutoDownloadCard extends StatelessWidget {
             ),
             if (enabled) Icon(Icons.chevron_right_rounded, color: s.onSurfaceVariant),
           ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _AutoplayCard extends StatelessWidget {
+  const _AutoplayCard({required this.on, required this.onChanged});
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    return Card(
+      color: on ? s.primary.withValues(alpha: 0.14) : s.surfaceContainer,
+      clipBehavior: Clip.antiAlias,
+      child: SwitchListTile(
+        value: on,
+        onChanged: onChanged,
+        contentPadding: const EdgeInsets.only(left: 16, right: 12),
+        horizontalTitleGap: 12,
+        secondary: Icon(Icons.playlist_play_rounded, color: s.primary),
+        title: Text('Lecture automatique', style: theme.textTheme.titleSmall),
+        subtitle: Text(
+          on ? "Enchaîne avec l'épisode suivant" : 'Désactivée',
+          style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
         ),
       ),
     );

@@ -10,6 +10,8 @@ import '../../core/auto_downloads.dart';
 import '../../core/onboarding.dart';
 import '../../core/config.dart';
 import '../../core/providers.dart';
+import '../../core/updates.dart';
+import '../../ui/update_banner.dart';
 import '../../ui/widgets.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -35,6 +37,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   void _toast(String msg) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+  Future<void> _checkUpdate() async {
+    final bool found;
+    try {
+      found = await ref.read(updatesProvider.notifier).check();
+    } catch (_) {
+      if (mounted) _toast('Impossible de chercher une mise à jour. Vérifie ta connexion.');
+      return;
+    }
+    if (!mounted) return;
+    found ? await showUpdateDialog(context) : _toast('BetterCast est à jour');
+  }
 
   Future<void> _importOpml() => _run(() async {
         final files = await FilePicker.pickFiles(
@@ -94,6 +108,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final user = session.user;
+    final update = ref.watch(updatesProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Réglages'),
@@ -187,10 +202,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
           onTap: () => ref.read(sessionProvider.notifier).signOut(),
         ),
-        const AboutListTile(
-          icon: Icon(Icons.info_outline),
+        if (Updates.supported)
+          ListTile(
+            leading: const Icon(Icons.system_update_alt_rounded),
+            title: Text(update.release == null
+                ? 'Rechercher une mise à jour'
+                : 'Version ${update.release!.version} disponible'),
+            subtitle: update.current.isEmpty ? null : Text('Version installée : ${update.current}'),
+            trailing: update.checking
+                ? const SizedBox.square(
+                    dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : null,
+            onTap: update.checking ? null : _checkUpdate,
+          ),
+        AboutListTile(
+          icon: const Icon(Icons.info_outline),
           applicationName: 'BetterCast',
-          applicationVersion: '1.0.0',
+          applicationVersion: update.current,
         ),
       ]),
     );
